@@ -1,6 +1,7 @@
 package com.example.pmsreminder.data
 
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 data class PmsEntity(
     val id: Long = 0,
@@ -14,7 +15,9 @@ data class PmsEntity(
     val reminderDateIso: String
 ) {
     fun formattedForWhatsApp(): String {
-        val displayDate = LocalDate.parse(pmsDateIso).toString()
+        val displayDate = runCatching {
+            LocalDate.parse(pmsDateIso).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        }.getOrDefault(pmsDateIso)
         return "Customer Name: $customerName; PMS Details : $pmsLabel ; Due Date : $displayDate"
     }
 }
