@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.pmsreminder.data.PmsEntity
 import java.time.LocalDate
 import java.util.Calendar
@@ -37,6 +38,7 @@ import java.util.Locale
 fun PmsScreen(
     allSchedules: List<PmsEntity>,
     notificationMessage: String?,
+    isImporting: Boolean = false,
     onUploadExcelClick: () -> Unit,
     onTestNotificationClick: () -> Unit
 ) {
@@ -56,6 +58,29 @@ fun PmsScreen(
         "AMC (${amcSchedules.size})"
     )
 
+    if (isImporting) {
+        Dialog(onDismissRequest = {}) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    Text(
+                        text = "Loading Excel schedules...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("WTY/AMC PMS Reminder") })
@@ -66,7 +91,6 @@ fun PmsScreen(
                 .padding(padding)
                 .fillMaxSize()
         ) {
-            // Top Action Buttons shared above tabs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -75,18 +99,19 @@ fun PmsScreen(
             ) {
                 Button(
                     onClick = onUploadExcelClick,
+                    enabled = !isImporting,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Upload Excel (.xlsx)")
+                    Text(if (isImporting) "Uploading..." else "Upload Excel (.xlsx)")
                 }
                 OutlinedButton(
-                    onClick = onTestNotificationClick
+                    onClick = onTestNotificationClick,
+                    enabled = !isImporting
                 ) {
                     Text("Check Now")
                 }
             }
 
-            // Two Tabs: WTY and AMC
             TabRow(selectedTabIndex = selectedTabIndex) {
                 tabs.forEachIndexed { index, title ->
                     Tab(
@@ -208,7 +233,7 @@ private fun ContractTabContent(
             color = MaterialTheme.colorScheme.primary
         )
 
-        // Ready to Share (7-Day PMS Alert) grouped by Dealer with "+" expand & checkboxes
+        // Ready to Share (7-Day PMS Alert) grouped by Dealer with "+" expand, Select All / Unselect All & checkboxes
         Card(
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer
@@ -220,7 +245,7 @@ private fun ContractTabContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Ready to Share - $contractLabel (7-Day PMS Alert)",
+                    text = "$contractLabel Customer PMS Alert (Next 7 Days)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -232,6 +257,29 @@ private fun ContractTabContent(
                         style = MaterialTheme.typography.bodyMedium
                     )
                 } else {
+                    // Select All / Unselect All for 7-Day Alert items
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                upcoming7Days.forEach { selected7DayIds[it.id] = true }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Select All")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                upcoming7Days.forEach { selected7DayIds[it.id] = false }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Unselect All")
+                        }
+                    }
+
                     grouped7Days.forEach { (dealerName, items) ->
                         val isExpanded = expandedDealers[dealerName] == true
                         Surface(
@@ -538,8 +586,31 @@ private fun ContractTabContent(
             }
         }
 
-        val checkedOtherItems = displayedList.filter { selectedAllScheduleIds[it.id] == true }
+        // Select All / Unselect All + Share Ticked for All Schedules in Tab
         if (displayedList.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        displayedList.forEach { selectedAllScheduleIds[it.id] = true }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Select All")
+                }
+                OutlinedButton(
+                    onClick = {
+                        displayedList.forEach { selectedAllScheduleIds[it.id] = false }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Unselect All")
+                }
+            }
+
+            val checkedOtherItems = displayedList.filter { selectedAllScheduleIds[it.id] == true }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -559,14 +630,6 @@ private fun ContractTabContent(
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Share Ticked on WhatsApp (${checkedOtherItems.size})")
-                }
-
-                if (checkedOtherItems.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = { selectedAllScheduleIds.clear() }
-                    ) {
-                        Text("Clear")
-                    }
                 }
             }
         }
