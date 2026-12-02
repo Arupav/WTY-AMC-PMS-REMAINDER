@@ -47,19 +47,23 @@ object ExcelParser {
 
     fun parse(inputStream: InputStream): List<PmsEntity> {
         var sharedStringsBytes: ByteArray? = null
-        val sheetBytesMap = mutableMapOf<String, ByteArray>()
+        var firstSheetBytes: ByteArray? = null
+        var firstSheetName: String? = null
 
         ZipInputStream(BufferedInputStream(inputStream, 65536)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {
                     val name = entry.name
-                    when {
-                        name == "xl/sharedStrings.xml" -> {
-                            sharedStringsBytes = zis.readBytes()
-                        }
-                        name.startsWith("xl/worksheets/sheet") && name.endsWith(".xml") -> {
-                            sheetBytesMap[name] = zis.readBytes()
+                    if (name == "xl/sharedStrings.xml") {
+                        sharedStringsBytes = zis.readBytes()
+                    } else if (name.startsWith("xl/worksheets/sheet") && name.endsWith(".xml")) {
+                        if (firstSheetName == null ||
+                            name.length < firstSheetName!!.length ||
+                            (name.length == firstSheetName!!.length && name < firstSheetName!!)
+                        ) {
+                            firstSheetName = name
+                            firstSheetBytes = zis.readBytes()
                         }
                     }
                 }
@@ -68,11 +72,7 @@ object ExcelParser {
             }
         }
 
-        val targetSheetName = sheetBytesMap.keys
-            .sortedWith(compareBy({ it.length }, { it }))
-            .firstOrNull() ?: return emptyList()
-
-        val sheetBytes = sheetBytesMap[targetSheetName] ?: return emptyList()
+        val sheetBytes = firstSheetBytes ?: return emptyList()
         val sharedStrings = sharedStringsBytes?.let { parseSharedStrings(it) } ?: emptyList()
 
         val rows = parseSheetRows(sheetBytes, sharedStrings)
