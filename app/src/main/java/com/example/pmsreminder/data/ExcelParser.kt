@@ -29,11 +29,27 @@ object ExcelParser {
         DateTimeFormatter.ofPattern("d-MMM-yyyy")
     )
 
+    private fun normalizeContractType(raw: String): String? {
+        val clean = raw.trim().uppercase()
+        return when {
+            clean == "WTY" || clean.contains("WARRANTY") || clean.startsWith("WTY") -> "WTY"
+            clean == "AMC" || clean.contains("CONTRACT") || clean.startsWith("AMC") -> "AMC"
+            else -> null
+        }
+    }
+
+    private fun maxPmsForContract(contractType: String): Int {
+        return when (contractType.uppercase()) {
+            "WTY" -> 3
+            "AMC" -> 4
+            else -> 4
+        }
+    }
+
     fun parse(inputStream: InputStream): List<PmsEntity> {
         val bytes = inputStream.readBytes()
         if (bytes.isEmpty()) return emptyList()
 
-        // Primary: Pure-Android Zip + XmlPullParser reader (zero Log4j / StAX / POI runtime crashes)
         val nativeResult = runCatching {
             parseXlsxNative(ByteArrayInputStream(bytes))
         }.getOrNull()
@@ -42,7 +58,6 @@ object ExcelParser {
             return nativeResult
         }
 
-        // Fallback: Apache POI with Android-safe system properties
         return runCatching {
             configurePoiForAndroid()
             parseWithPoi(ByteArrayInputStream(bytes))
@@ -56,10 +71,6 @@ object ExcelParser {
         System.setProperty("log4j2.disableJmx", "true")
     }
 
-    /**
-     * Reads .xlsx directly via ZipInputStream + Android's built-in XmlPullParser.
-     * Supports shared strings, inline strings, numeric Excel dates, and formula cached numeric/string dates.
-     */
     private fun parseXlsxNative(inputStream: InputStream): List<PmsEntity> {
         val entries = mutableMapOf<String, ByteArray>()
         ZipInputStream(inputStream).use { zis ->
@@ -75,7 +86,6 @@ object ExcelParser {
 
         val sharedStrings = entries["xl/sharedStrings.xml"]?.let { parseSharedStrings(it) } ?: emptyList()
 
-        // Find first worksheet XML (prefer sheet1.xml, otherwise lowest numbered sheet)
         val sheetEntryName = entries.keys
             .filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }
             .sortedWith(compareBy({ it.length }, { it }))
@@ -88,6 +98,7 @@ object ExcelParser {
         var nextId = 1L
         var headerRowIndex = -1
         var snoCol = -1
+        var typeCol = -1
         var dealerCol = -1
         var customerCol = -1
         var addressCol = -1
@@ -96,6 +107,7 @@ object ExcelParser {
         for (r in rows.indices) {
             val row = rows[r]
             var tempSno = -1
+            var tempType = -1
             var tempDealer = -1
             var tempCustomer = -1
             var tempAddress = -1
@@ -107,6 +119,12 @@ object ExcelParser {
                     text.equals("S/no", ignoreCase = true) ||
                     text.equals("S.No", ignoreCase = true) ||
                     text.equals("S No", ignoreCase = true) -> tempSno = colIdx
+                    text.equals("WTY/AMC", ignoreCase = true) ||
+                    text.equals("AMC/WTY", ignoreCase = true) ||
+                    text.equals("Type", ignoreCase = true) ||
+                    text.equals("Contract Type", ignoreCase = true) ||
+                    text.equals("Service Type", ignoreCase = true) ||
+                    text.equals("Category", ignoreCase = true) -> tempType = colIdx
                     text.equals("Dealer Name", ignoreCase = true) -> tempDealer = colIdx
                     text.equals("Customer Name", ignoreCase = true) -> tempCustomer = colIdx
                     text.equals("Customer Address", ignoreCase = true) -> tempAddress = colIdx
@@ -117,6 +135,7 @@ object ExcelParser {
             if (tempDealer != -1 && tempCustomer != -1 && tempPms.isNotEmpty()) {
                 headerRowIndex = r
                 snoCol = tempSno
+                typeCol = tempType
                 dealerCol = tempDealer
                 customerCol = tempCustomer
                 addressCol = tempAddress
@@ -127,6 +146,19 @@ object ExcelParser {
 
         if (headerRowIndex == -1) return emptyList()
 
+        // If no explicit header matched contract type, detect any column whose cells contain WTY or AMC
+        if (typeCol == -1) {
+            val candidateCounts = mutableMapOf<Int, Int>()
+            for (r in (headerRowIndex + 1) until rows.size) {
+                for ((colIdx, cellVal) in rows[r]) {
+                    if (normalizeContractType(cellVal.displayText) != null) {
+                        candidateCounts[colIdx] = (candidateCounts[colIdx] ?: 0) + 1
+                    }
+                }
+            }
+            typeCol = candidateCounts.maxByOrNull { it.value }?.key ?: -1
+        }
+
         val parsedItems = mutableListOf<PmsEntity>()
         for (r in (headerRowIndex + 1) until rows.size) {
             val row = rows[r]
@@ -136,8 +168,11 @@ object ExcelParser {
 
             val sno = if (snoCol != -1) row[snoCol]?.displayText?.trim().orEmpty() else ""
             val address = if (addressCol != -1) row[addressCol]?.displayText?.trim().orEmpty() else ""
+            val rowTypeRaw = if (typeCol != -1) row[typeCol]?.displayText?.trim().orEmpty() else ""
+            val contractType = normalizeContractType(rowTypeRaw) ?: "AMC"
+            val allowedPmsCols = pmsCols.take(maxPmsForContract(contractType))
 
-            for ((colIndex, pmsLabel) in pmsCols) {
+            for ((colIndex, pmsLabel) in allowedPmsCols) {
                 val rawCell = row[colIndex] ?: continue
                 val pmsDate = parseRawCellDate(rawCell)
                 if (pmsDate != null) {
@@ -146,6 +181,7 @@ object ExcelParser {
                         PmsEntity(
                             id = nextId++,
                             serialNo = sno,
+                            contractType = contractType,
                             dealerName = dealer,
                             customerName = customer,
                             customerAddress = address,
@@ -168,7 +204,6 @@ object ExcelParser {
     )
 
     private fun parseRawCellDate(cell: RawCell): LocalDate? {
-        // If not explicitly a shared/inline string, try Excel numeric serial date first
         if (cell.type != "s" && cell.type != "str" && cell.type != "inlineStr") {
             val num = cell.rawValue.toDoubleOrNull()
             if (num != null && num > 20000.0) {
@@ -310,6 +345,7 @@ object ExcelParser {
         var nextId = 1L
         var headerRowIndex = -1
         var snoCol = -1
+        var typeCol = -1
         var dealerCol = -1
         var customerCol = -1
         var addressCol = -1
@@ -318,6 +354,7 @@ object ExcelParser {
         for (r in 0..sheet.lastRowNum) {
             val row = sheet.getRow(r) ?: continue
             var tempSno = -1
+            var tempType = -1
             var tempDealer = -1
             var tempCustomer = -1
             var tempAddress = -1
@@ -329,6 +366,11 @@ object ExcelParser {
                 when {
                     cellText.equals("S/no", ignoreCase = true) ||
                     cellText.equals("S.No", ignoreCase = true) -> tempSno = c
+                    cellText.equals("WTY/AMC", ignoreCase = true) ||
+                    cellText.equals("AMC/WTY", ignoreCase = true) ||
+                    cellText.equals("Type", ignoreCase = true) ||
+                    cellText.equals("Contract Type", ignoreCase = true) ||
+                    cellText.equals("Service Type", ignoreCase = true) -> tempType = c
                     cellText.equals("Dealer Name", ignoreCase = true) -> tempDealer = c
                     cellText.equals("Customer Name", ignoreCase = true) -> tempCustomer = c
                     cellText.equals("Customer Address", ignoreCase = true) -> tempAddress = c
@@ -339,6 +381,7 @@ object ExcelParser {
             if (tempDealer != -1 && tempCustomer != -1 && tempPms.isNotEmpty()) {
                 headerRowIndex = r
                 snoCol = tempSno
+                typeCol = tempType
                 dealerCol = tempDealer
                 customerCol = tempCustomer
                 addressCol = tempAddress
@@ -360,8 +403,11 @@ object ExcelParser {
 
             val sno = if (snoCol != -1) formatter.formatCellValue(row.getCell(snoCol)).trim() else ""
             val address = if (addressCol != -1) formatter.formatCellValue(row.getCell(addressCol)).trim() else ""
+            val rowTypeRaw = if (typeCol != -1) formatter.formatCellValue(row.getCell(typeCol)).trim() else ""
+            val contractType = normalizeContractType(rowTypeRaw) ?: "AMC"
+            val allowedPmsCols = pmsCols.take(maxPmsForContract(contractType))
 
-            for ((colIndex, pmsLabel) in pmsCols) {
+            for ((colIndex, pmsLabel) in allowedPmsCols) {
                 val cell = row.getCell(colIndex) ?: continue
                 val pmsDate: LocalDate? = extractPoiDate(cell, formatter)
 
@@ -371,6 +417,7 @@ object ExcelParser {
                         PmsEntity(
                             id = nextId++,
                             serialNo = sno,
+                            contractType = contractType,
                             dealerName = dealer,
                             customerName = customer,
                             customerAddress = address,
