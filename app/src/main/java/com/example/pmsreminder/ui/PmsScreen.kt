@@ -351,7 +351,7 @@ private fun ContractTabContent(
                                 if (share7DayText.isBlank()) {
                                     Toast.makeText(context, "Select at least one schedule to share", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    shareToWhatsApp(context, share7DayText)
+                                    shareToAnyApp(context, share7DayText)
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -622,7 +622,7 @@ private fun ContractTabContent(
                             Toast.makeText(context, "Tick at least one schedule to share", Toast.LENGTH_SHORT).show()
                         } else {
                             val text = formatWhatsAppShareList(checkedOtherItems)
-                            shareToWhatsApp(context, text)
+                            shareToAnyApp(context, text)
                         }
                     },
                     modifier = Modifier.weight(1f)
@@ -705,20 +705,16 @@ private fun showDatePicker(context: Context, initialDate: LocalDate, onDateSelec
     ).show()
 }
 
-private fun shareToWhatsApp(context: Context, text: String) {
+private fun shareToAnyApp(context: Context, text: String) {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
-        setPackage("com.whatsapp")
     }
+    val chooser = Intent.createChooser(sendIntent, "Share PMS Reminder")
     try {
-        context.startActivity(sendIntent)
+        context.startActivity(chooser)
     } catch (_: ActivityNotFoundException) {
-        val fallback = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        context.startActivity(Intent.createChooser(fallback, "Share PMS Reminder"))
+        Toast.makeText(context, "No messaging or sharing app found on this device", Toast.LENGTH_SHORT).show()
     }
 }
 
