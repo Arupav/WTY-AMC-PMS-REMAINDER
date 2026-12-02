@@ -24,10 +24,13 @@ object PmsStorage {
         val list = mutableListOf<PmsEntity>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
+            val rawType = o.optString("contractType", "AMC").trim().uppercase()
+            val normalizedType = if (rawType.contains("WTY") || rawType.contains("WARRANTY")) "WTY" else "AMC"
             list.add(
                 PmsEntity(
                     id = o.optLong("id", i.toLong() + 1),
                     serialNo = o.optString("serialNo", ""),
+                    contractType = normalizedType,
                     dealerName = o.optString("dealerName", ""),
                     customerName = o.optString("customerName", ""),
                     customerAddress = o.optString("customerAddress", ""),
@@ -48,6 +51,7 @@ object PmsStorage {
                 JSONObject().apply {
                     put("id", index + 1L)
                     put("serialNo", item.serialNo)
+                    put("contractType", item.contractType)
                     put("dealerName", item.dealerName)
                     put("customerName", item.customerName)
                     put("customerAddress", item.customerAddress)
