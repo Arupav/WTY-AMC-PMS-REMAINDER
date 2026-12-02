@@ -31,8 +31,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         incomingNotificationText = intent?.getStringExtra(PmsReminderWorker.EXTRA_REMINDER_TEXT)
-        PmsStorage.load(this)
-        ReminderScheduler.scheduleDailyAt9AM(this)
+
+        // Load saved schedules on IO dispatcher so UI thread stays responsive at startup
+        lifecycleScope.launch(Dispatchers.IO) {
+            PmsStorage.load(this@MainActivity)
+            ReminderScheduler.scheduleDailyAt9AM(this@MainActivity)
+        }
 
         setContent {
             MaterialTheme {
@@ -72,8 +76,12 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onTestNotificationClick = {
-                        ReminderScheduler.runImmediateCheck(this)
-                        Toast.makeText(this, "Checked 7-day reminders", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            ReminderScheduler.runImmediateCheck(this@MainActivity)
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(this@MainActivity, "Checked 7-day reminders", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
                 )
             }
