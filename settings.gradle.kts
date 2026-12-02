@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "WTY/AMC PMS Reminder"
+rootProject.name = "WTY-AMC-PMS-Reminder"
 include(":app")
