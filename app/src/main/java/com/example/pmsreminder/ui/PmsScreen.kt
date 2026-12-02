@@ -12,17 +12,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -32,13 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.pmsreminder.data.PmsEntity
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
+import java.util.Calendar
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,15 +46,20 @@ fun PmsScreen(
     onTestNotificationClick: () -> Unit
 ) {
     val context = LocalContext.current
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    val contractTabs = listOf("WTY", "AMC")
+    val today = remember { LocalDate.now() }
 
     val wtySchedules = remember(allSchedules) {
-        allSchedules.filter { it.contractType.trim().uppercase() == "WTY" }
+        allSchedules.filter { it.contractType.equals("WTY", ignoreCase = true) }
     }
     val amcSchedules = remember(allSchedules) {
-        allSchedules.filter { it.contractType.trim().uppercase() != "WTY" }
+        allSchedules.filter { !it.contractType.equals("WTY", ignoreCase = true) }
     }
+
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    val tabs = listOf(
+        "WTY (${wtySchedules.size})",
+        "AMC (${amcSchedules.size})"
+    )
 
     if (isImporting) {
         Dialog(onDismissRequest = {}) {
@@ -85,84 +86,70 @@ fun PmsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "WTY/AMC PMS Reminder",
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            )
+            TopAppBar(title = { Text("WTY/AMC PMS Reminder") })
         }
-    ) { innerPadding ->
+    ) { padding ->
         Column(
             modifier = Modifier
+                .padding(padding)
                 .fillMaxSize()
-                .padding(innerPadding)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onUploadExcelClick,
                     enabled = !isImporting,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isImporting) "Loading..." else "Upload Excel (.xlsx)")
+                    Text(if (isImporting) "Uploading..." else "Upload Excel (.xlsx)")
                 }
                 OutlinedButton(
                     onClick = onTestNotificationClick,
-                    enabled = !isImporting,
-                    shape = RoundedCornerShape(10.dp)
+                    enabled = !isImporting
                 ) {
-                    Icon(Icons.Default.Notifications, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
                     Text("Check Now")
                 }
             }
 
-            TabRow(
-                selectedTabIndex = selectedTabIndex,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.primary
-            ) {
-                contractTabs.forEachIndexed { index, title ->
-                    val count = if (index == 0) wtySchedules.size else amcSchedules.size
+            TabRow(selectedTabIndex = selectedTabIndex) {
+                tabs.forEachIndexed { index, title ->
                     Tab(
                         selected = selectedTabIndex == index,
                         onClick = { selectedTabIndex = index },
                         text = {
                             Text(
-                                text = "$title ($count)",
-                                fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Medium
+                                text = title,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     )
                 }
             }
 
-            val activeType = contractTabs[selectedTabIndex]
-            val activeSchedules = if (selectedTabIndex == 0) wtySchedules else amcSchedules
-
-            key(activeType) {
-                ContractTabContent(
-                    contractLabel = activeType,
-                    tabSchedules = activeSchedules,
-                    notificationMessage = notificationMessage,
-                    context = context
-                )
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (selectedTabIndex == 0) {
+                    ContractTabContent(
+                        contractLabel = "WTY",
+                        maxPmsCount = 3,
+                        schedules = wtySchedules,
+                        notificationMessage = notificationMessage,
+                        today = today,
+                        context = context
+                    )
+                } else {
+                    ContractTabContent(
+                        contractLabel = "AMC",
+                        maxPmsCount = 4,
+                        schedules = amcSchedules,
+                        notificationMessage = notificationMessage,
+                        today = today,
+                        context = context
+                    )
+                }
             }
         }
     }
@@ -171,134 +158,134 @@ fun PmsScreen(
 @Composable
 private fun ContractTabContent(
     contractLabel: String,
-    tabSchedules: List<PmsEntity>,
+    maxPmsCount: Int,
+    schedules: List<PmsEntity>,
     notificationMessage: String?,
+    today: LocalDate,
     context: Context
 ) {
-    val today = remember { LocalDate.now() }
-    val formatter = remember { DateTimeFormatter.ISO_LOCAL_DATE }
+    val dateById = remember(schedules) {
+        val map = HashMap<Long, LocalDate>(schedules.size)
+        for (item in schedules) {
+            val d = runCatching { LocalDate.parse(item.pmsDateIso) }.getOrNull()
+            if (d != null) map[item.id] = d
+        }
+        map
+    }
 
-    val dateById = remember(tabSchedules) {
-        tabSchedules.associate { item ->
-            item.id to runCatching { LocalDate.parse(item.pmsDateIso.trim(), formatter) }.getOrNull()
+    val dealerUpperById = remember(schedules) {
+        val map = HashMap<Long, String>(schedules.size)
+        for (item in schedules) {
+            map[item.id] = item.dealerName.trim().uppercase(Locale.getDefault())
+        }
+        map
+    }
+
+    val upcoming7Days = remember(schedules, dateById, today) {
+        val maxDate = today.plusDays(7)
+        schedules.filter { item ->
+            val pmsDate = dateById[item.id]
+            pmsDate != null && !pmsDate.isBefore(today) && !pmsDate.isAfter(maxDate)
         }
     }
 
-    val dealerUpperById = remember(tabSchedules) {
-        tabSchedules.associate { item ->
-            item.id to item.dealerName.trim().ifEmpty { "UNASSIGNED DEALER" }.uppercase()
+    val selected7DayIds = remember { mutableStateMapOf<Long, Boolean>() }
+    LaunchedEffect(upcoming7Days) {
+        for (item in upcoming7Days) {
+            if (item.id !in selected7DayIds) {
+                selected7DayIds[item.id] = true
+            }
         }
     }
 
-    val upcoming7Days = remember(tabSchedules, dateById, today) {
-        tabSchedules.filter { item ->
-            val due = dateById[item.id] ?: return@filter false
-            val days = ChronoUnit.DAYS.between(today, due)
-            days in 0..7
-        }
+    val expandedDealers = remember { mutableStateMapOf<String, Boolean>() }
+    val grouped7Days = remember(upcoming7Days) {
+        upcoming7Days.groupBy { it.dealerName.ifBlank { "UNKNOWN DEALER" } }
     }
 
-    val upcomingGroupedByDealer = remember(upcoming7Days, dealerUpperById) {
-        upcoming7Days
-            .groupBy { dealerUpperById[it.id] ?: "UNASSIGNED DEALER" }
-            .toSortedMap()
-    }
+    var dateFilterEnabled by remember { mutableStateOf(false) }
+    var dealerFilterEnabled by remember { mutableStateOf(false) }
 
-    var expandedDealers by remember { mutableStateOf(setOf<String>()) }
-    var checked7DayIds by remember(upcoming7Days) {
-        mutableStateOf(upcoming7Days.map { it.id }.toSet())
-    }
+    var startDate by remember { mutableStateOf(today) }
+    var endDate by remember { mutableStateOf(today.plusDays(30)) }
 
-    var isDateFilterExpanded by remember { mutableStateOf(false) }
-    var isDealerFilterExpanded by remember { mutableStateOf(false) }
-
-    var fromDate by remember { mutableStateOf(today) }
-    var toDate by remember { mutableStateOf(today.plusDays(30)) }
-    var appliedDateRange by remember { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
-
-    val allDealers = remember(tabSchedules, dealerUpperById) {
-        tabSchedules
-            .map { dealerUpperById[it.id] ?: "UNASSIGNED DEALER" }
+    val allDealers = remember(schedules) {
+        schedules
+            .map { it.dealerName.trim() }
+            .filter { it.isNotEmpty() }
             .distinct()
             .sorted()
     }
-
-    var dealerSearchQuery by remember { mutableStateOf("") }
-    var selectedDealers by remember(allDealers) { mutableStateOf(allDealers.toSet()) }
-    var appliedDealers by remember { mutableStateOf<Set<String>?>(null) }
-
-    val filteredDealersForDropdown = remember(allDealers, dealerSearchQuery) {
-        val query = dealerSearchQuery.trim().uppercase()
-        if (query.isEmpty()) allDealers else allDealers.filter { it.contains(query) }
+    var dealerSearchQuery by remember(allDealers) { mutableStateOf("") }
+    val filteredDealers = remember(allDealers, dealerSearchQuery) {
+        val q = dealerSearchQuery.trim().uppercase(Locale.getDefault())
+        if (q.isEmpty()) allDealers
+        else allDealers.filter { it.uppercase(Locale.getDefault()).contains(q) }
     }
+    var selectedDealers by remember(allDealers) { mutableStateOf(emptySet<String>()) }
 
-    val filteredSchedules = remember(tabSchedules, dateById, dealerUpperById, appliedDateRange, appliedDealers) {
-        tabSchedules.filter { item ->
-            val matchesDate = appliedDateRange?.let { (start, end) ->
-                val due = dateById[item.id] ?: return@let false
-                !due.isBefore(start) && !due.isAfter(end)
-            } ?: true
+    var appliedResults by remember(schedules) { mutableStateOf(schedules) }
+    var hasAppliedFilter by remember(schedules) { mutableStateOf(false) }
 
-            val matchesDealer = appliedDealers?.let { allowed ->
-                val dealer = dealerUpperById[item.id] ?: "UNASSIGNED DEALER"
-                dealer in allowed
-            } ?: true
+    val selectedAllScheduleIds = remember { mutableStateMapOf<Long, Boolean>() }
 
-            matchesDate && matchesDealer
+    val displayedList = remember(
+        schedules,
+        dateFilterEnabled,
+        dealerFilterEnabled,
+        hasAppliedFilter,
+        appliedResults
+    ) {
+        when {
+            !dateFilterEnabled && !dealerFilterEnabled -> schedules
+            hasAppliedFilter -> appliedResults
+            else -> emptyList()
         }
     }
 
-    var checkedAllIds by remember(tabSchedules) { mutableStateOf(setOf<Long>()) }
-
-    val selected7DayItems = remember(upcoming7Days, checked7DayIds) {
-        upcoming7Days.filter { it.id in checked7DayIds }
+    val checked7DayItems = remember(upcoming7Days, selected7DayIds.toMap()) {
+        upcoming7Days.filter { selected7DayIds[it.id] == true }
     }
-    val selectedFilteredItems = remember(filteredSchedules, checkedAllIds) {
-        filteredSchedules.filter { it.id in checkedAllIds }
+    val checkedAllItems = remember(displayedList, selectedAllScheduleIds.toMap()) {
+        displayedList.filter { selectedAllScheduleIds[it.id] == true }
     }
 
-    val combinedSelectedItems = remember(selected7DayItems, selectedFilteredItems) {
+    val combinedSelectedItems = remember(checkedAllItems, checked7DayItems) {
         val seen = HashSet<Long>()
-        val result = ArrayList<PmsEntity>()
-        for (item in selected7DayItems) {
-            if (seen.add(item.id)) result.add(item)
+        val merged = ArrayList<PmsEntity>(checked7DayItems.size + checkedAllItems.size)
+        for (item in checked7DayItems) {
+            if (seen.add(item.id)) merged.add(item)
         }
-        for (item in selectedFilteredItems) {
-            if (seen.add(item.id)) result.add(item)
+        for (item in checkedAllItems) {
+            if (seen.add(item.id)) merged.add(item)
         }
-        result
-    }
-
-    fun openDatePicker(initialDate: LocalDate, onDateSelected: (LocalDate) -> Unit) {
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                onDateSelected(LocalDate.of(year, month + 1, dayOfMonth))
-            },
-            initialDate.year,
-            initialDate.monthValue - 1,
-            initialDate.dayOfMonth
-        ).show()
+        merged
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 84.dp)
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 84.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "section_7day_alert") {
+            item(key = "header_info") {
+                Text(
+                    text = "$contractLabel Customers (Up to $maxPmsCount PMS)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            item(key = "alert_card") {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer
                     ),
-                    shape = RoundedCornerShape(14.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -307,126 +294,72 @@ private fun ContractTabContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "$contractLabel Customer PMS Alert (Next 7 Days)",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = "$contractLabel Customer PMS Alert (${upcoming7Days.size})",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    if (selected7DayItems.isEmpty()) {
-                                        Toast.makeText(
-                                            context,
-                                            "Select at least one schedule to share",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else {
-                                        shareToAnyApp(
-                                            context,
-                                            formatShareList(selected7DayItems),
-                                            "Share $contractLabel 7-Day PMS Alert"
-                                        )
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Share,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Share (${selected7DayItems.size})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            if (grouped7Days.isNotEmpty()) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val shareText = formatWhatsAppShareList(checked7DayItems)
+                                        if (shareText.isBlank()) {
+                                            Toast.makeText(context, "Select at least one schedule to share", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            shareToAnyApp(context, shareText)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = "Share", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Share (${checked7DayItems.size})")
+                                }
                             }
                         }
 
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "TOTAL ALERT COUNT: ${upcoming7Days.size}  |  SELECTED: ${selected7DayItems.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-
-                        if (upcoming7Days.isEmpty()) {
+                        if (grouped7Days.isEmpty()) {
                             Text(
                                 text = if (!notificationMessage.isNullOrBlank()) notificationMessage
-                                else "No $contractLabel schedules due within the next 7 days.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                else "No $contractLabel PMS due within the next 7 days.",
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        checked7DayIds = upcoming7Days.map { it.id }.toSet()
+                                        for (item in upcoming7Days) selected7DayIds[item.id] = true
                                     },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(32.dp)
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Select All", style = MaterialTheme.typography.labelSmall)
+                                    Text("Select All")
                                 }
-                                OutlinedButton(
-                                    onClick = { checked7DayIds = emptySet() },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(32.dp)
-                                ) {
-                                    Text("Unselect All", style = MaterialTheme.typography.labelSmall)
-                                }
-                                Spacer(modifier = Modifier.weight(1f))
                                 OutlinedButton(
                                     onClick = {
-                                        if (selected7DayItems.isEmpty()) {
-                                            Toast.makeText(
-                                                context,
-                                                "Select at least one schedule to copy",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        } else {
-                                            copyToClipboard(context, formatShareList(selected7DayItems))
-                                        }
+                                        for (item in upcoming7Days) selected7DayIds[item.id] = false
                                     },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(32.dp)
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Copy", style = MaterialTheme.typography.labelSmall)
+                                    Text("Unselect All")
                                 }
                             }
 
-                            upcomingGroupedByDealer.forEach { (dealerName, dealerItems) ->
-                                val isExpanded = dealerName in expandedDealers
+                            grouped7Days.forEach { (dealerName, items) ->
+                                val isExpanded = expandedDealers[dealerName] == true
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surface
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(8.dp)) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable {
-                                                    expandedDealers = if (isExpanded) {
-                                                        expandedDealers - dealerName
-                                                    } else {
-                                                        expandedDealers + dealerName
-                                                    }
+                                                    expandedDealers[dealerName] = !isExpanded
                                                 }
                                                 .padding(vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically
@@ -438,44 +371,33 @@ private fun ContractTabContent(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "$dealerName (${dealerItems.size})",
-                                                style = MaterialTheme.typography.titleSmall,
+                                                text = "$dealerName (${items.size})",
                                                 fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.titleSmall,
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
 
                                         if (isExpanded) {
                                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                            dealerItems.forEach { item ->
-                                                val isChecked = item.id in checked7DayIds
+                                            items.forEach { item ->
+                                                val checked = selected7DayIds[item.id] ?: true
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .clickable {
-                                                            checked7DayIds = if (isChecked) {
-                                                                checked7DayIds - item.id
-                                                            } else {
-                                                                checked7DayIds + item.id
-                                                            }
+                                                            selected7DayIds[item.id] = !checked
                                                         }
                                                         .padding(vertical = 2.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Checkbox(
-                                                        checked = isChecked,
-                                                        onCheckedChange = { checked ->
-                                                            checked7DayIds = if (checked) {
-                                                                checked7DayIds + item.id
-                                                            } else {
-                                                                checked7DayIds - item.id
-                                                            }
-                                                        }
+                                                        checked = checked,
+                                                        onCheckedChange = { selected7DayIds[item.id] = it }
                                                     )
                                                     Text(
-                                                        text = "${item.customerName} : ${item.pmsLabel} : ${item.pmsDateIso}",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        modifier = Modifier.weight(1f)
+                                                        text = "${item.customerName} : ${item.pmsLabel} : ${formatDdMmYyyy(item.pmsDateIso)}",
+                                                        style = MaterialTheme.typography.bodyMedium
                                                     )
                                                 }
                                             }
@@ -483,56 +405,71 @@ private fun ContractTabContent(
                                     }
                                 }
                             }
+
+                            val share7DayText = formatWhatsAppShareList(checked7DayItems)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (share7DayText.isBlank()) {
+                                            Toast.makeText(context, "Select at least one schedule to share", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            shareToAnyApp(context, share7DayText)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Share Selected (${checked7DayItems.size})")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (share7DayText.isNotBlank()) {
+                                            copyToClipboard(context, share7DayText)
+                                        }
+                                    }
+                                ) {
+                                    Text("Copy")
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            item(key = "section_all_header_filters") {
+            item(key = "all_schedules_header") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "All $contractLabel Schedules (${tabSchedules.size})",
+                            text = "All $contractLabel Schedules (${schedules.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                if (selectedFilteredItems.isEmpty()) {
-                                    Toast.makeText(
-                                        context,
-                                        "Tick at least one schedule to share",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } else {
-                                    shareToAnyApp(
-                                        context,
-                                        formatShareList(selectedFilteredItems),
-                                        "Share $contractLabel PMS Schedules"
-                                    )
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Share (${selectedFilteredItems.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (displayedList.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val text = formatWhatsAppShareList(checkedAllItems)
+                                    if (text.isBlank()) {
+                                        Toast.makeText(context, "Tick at least one schedule to share", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        shareToAnyApp(context, text)
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = "Share", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Share (${checkedAllItems.size})")
+                            }
                         }
                     }
 
@@ -541,230 +478,123 @@ private fun ContractTabContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
-                            selected = isDateFilterExpanded || appliedDateRange != null,
-                            onClick = { isDateFilterExpanded = !isDateFilterExpanded },
-                            label = {
-                                Text(
-                                    text = "PMS SCHEDULE BY DATE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            selected = dateFilterEnabled,
+                            onClick = {
+                                dateFilterEnabled = !dateFilterEnabled
+                                hasAppliedFilter = false
                             },
+                            label = { Text("PMS SCHEDULE BY DATE") },
                             leadingIcon = {
                                 Icon(
-                                    Icons.Default.DateRange,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Icons.Default.DateRange,
+                                    contentDescription = "PMS SCHEDULE BY DATE",
+                                    modifier = Modifier.size(18.dp)
                                 )
                             },
                             modifier = Modifier.weight(1f)
                         )
 
                         FilterChip(
-                            selected = isDealerFilterExpanded || appliedDealers != null,
-                            onClick = { isDealerFilterExpanded = !isDealerFilterExpanded },
-                            label = {
-                                Text(
-                                    text = "PMS SCHEDULE BY DEALER",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            selected = dealerFilterEnabled,
+                            onClick = {
+                                dealerFilterEnabled = !dealerFilterEnabled
+                                hasAppliedFilter = false
                             },
+                            label = { Text("PMS SCHEDULE BY DEALER") },
                             leadingIcon = {
                                 Icon(
-                                    Icons.Default.List,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Icons.Default.List,
+                                    contentDescription = "PMS SCHEDULE BY DEALER",
+                                    modifier = Modifier.size(18.dp)
                                 )
                             },
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    if (isDateFilterExpanded) {
-                        OutlinedCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
+                    if (dateFilterEnabled || dealerFilterEnabled) {
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = "SELECT DATE RANGE",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    SymmetricDateCapsule(
-                                        label = "FROM",
-                                        dateText = fromDate.format(formatter),
-                                        onClick = { openDatePicker(fromDate) { fromDate = it } },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    SymmetricDateCapsule(
-                                        label = "TO",
-                                        dateText = toDate.format(formatter),
-                                        onClick = { openDatePicker(toDate) { toDate = it } },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    if (appliedDateRange != null) {
-                                        TextButton(onClick = { appliedDateRange = null }) {
-                                            Text("CLEAR DATE", fontWeight = FontWeight.Bold)
-                                        }
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                    }
-                                    Button(
-                                        onClick = {
-                                            val start = if (fromDate.isAfter(toDate)) toDate else fromDate
-                                            val end = if (toDate.isBefore(fromDate)) fromDate else toDate
-                                            appliedDateRange = start to end
-                                        },
-                                        shape = RoundedCornerShape(50)
-                                    ) {
-                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("CHECK", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (isDealerFilterExpanded) {
-                        OutlinedCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                if (dateFilterEnabled) {
                                     Text(
-                                        text = "SELECT DEALER(S)",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        text = "SELECT DATE RANGE",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        TextButton(
-                                            onClick = { selectedDealers = allDealers.toSet() },
-                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                        ) {
-                                            Text("SELECT ALL", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        TextButton(
-                                            onClick = { selectedDealers = emptySet() },
-                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                        ) {
-                                            Text("CLEAR", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                }
 
-                                OutlinedTextField(
-                                    value = dealerSearchQuery,
-                                    onValueChange = { dealerSearchQuery = it.uppercase() },
-                                    singleLine = true,
-                                    placeholder = {
-                                        Text(
-                                            text = "SEARCH DEALER...",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Search,
-                                            contentDescription = "Search Dealer",
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        if (dealerSearchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { dealerSearchQuery = "" }) {
-                                                Icon(
-                                                    Icons.Default.Clear,
-                                                    contentDescription = "Clear Search",
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 180.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    if (filteredDealersForDropdown.isEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(14.dp),
-                                            contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = "NO DEALER FOUND",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                text = "FROM",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
-                                        }
-                                    } else {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .verticalScroll(rememberScrollState())
-                                                .padding(vertical = 4.dp)
-                                        ) {
-                                            filteredDealersForDropdown.forEach { dealer ->
-                                                val isChecked = dealer in selectedDealers
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable {
-                                                            selectedDealers = if (isChecked) {
-                                                                selectedDealers - dealer
-                                                            } else {
-                                                                selectedDealers + dealer
-                                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(44.dp)
+                                                    .clickable {
+                                                        showDatePicker(context, startDate) { picked ->
+                                                            startDate = picked
                                                         }
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Checkbox(
-                                                        checked = isChecked,
-                                                        onCheckedChange = { checked ->
-                                                            selectedDealers = if (checked) {
-                                                                selectedDealers + dealer
-                                                            } else {
-                                                                selectedDealers - dealer
-                                                            }
-                                                        }
-                                                    )
+                                                    }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
                                                     Text(
-                                                        text = dealer,
-                                                        style = MaterialTheme.typography.bodySmall,
+                                                        text = formatLocalDateDdMmYyyy(startDate),
+                                                        style = MaterialTheme.typography.bodyMedium,
                                                         fontWeight = FontWeight.Medium,
-                                                        modifier = Modifier.weight(1f)
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "TO",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(44.dp)
+                                                    .clickable {
+                                                        showDatePicker(context, endDate) { picked ->
+                                                            endDate = picked
+                                                        }
+                                                    }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = formatLocalDateDdMmYyyy(endDate),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        textAlign = TextAlign.Center
                                                     )
                                                 }
                                             }
@@ -772,138 +602,221 @@ private fun ContractTabContent(
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    if (appliedDealers != null) {
-                                        TextButton(onClick = { appliedDealers = null }) {
-                                            Text("RESET DEALER", fontWeight = FontWeight.Bold)
+                                if (dateFilterEnabled && dealerFilterEnabled) {
+                                    HorizontalDivider()
+                                }
+
+                                if (dealerFilterEnabled) {
+                                    Text(
+                                        text = "SELECT DEALER(S)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (allDealers.isEmpty()) {
+                                        Text("No dealers uploaded yet.", style = MaterialTheme.typography.bodySmall)
+                                    } else {
+                                        OutlinedTextField(
+                                            value = dealerSearchQuery,
+                                            onValueChange = { dealerSearchQuery = it },
+                                            singleLine = true,
+                                            placeholder = { Text("SEARCH DEALER...") },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Search, contentDescription = "Search Dealer")
+                                            },
+                                            trailingIcon = {
+                                                if (dealerSearchQuery.isNotEmpty()) {
+                                                    IconButton(onClick = { dealerSearchQuery = "" }) {
+                                                        Icon(Icons.Default.Clear, contentDescription = "Clear Search")
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 56.dp, max = 180.dp)
+                                        ) {
+                                            LazyColumn(
+                                                contentPadding = PaddingValues(vertical = 4.dp)
+                                            ) {
+                                                if (filteredDealers.isEmpty()) {
+                                                    item(key = "no_dealer_match") {
+                                                        Text(
+                                                            text = "NO MATCHING DEALER",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.padding(12.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    items(
+                                                        items = filteredDealers,
+                                                        key = { it }
+                                                    ) { dealer ->
+                                                        val isChecked = dealer in selectedDealers
+                                                        val toggleDealer = {
+                                                            selectedDealers = if (isChecked) {
+                                                                selectedDealers - dealer
+                                                            } else {
+                                                                selectedDealers + dealer
+                                                            }
+                                                        }
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clickable { toggleDealer() }
+                                                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Checkbox(
+                                                                checked = isChecked,
+                                                                onCheckedChange = { checked ->
+                                                                    selectedDealers = if (checked) {
+                                                                        selectedDealers + dealer
+                                                                    } else {
+                                                                        selectedDealers - dealer
+                                                                    }
+                                                                }
+                                                            )
+                                                            Text(
+                                                                text = dealer.uppercase(Locale.getDefault()),
+                                                                style = MaterialTheme.typography.bodyMedium
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.width(6.dp))
                                     }
-                                    Button(
-                                        onClick = { appliedDealers = selectedDealers },
-                                        shape = RoundedCornerShape(50)
-                                    ) {
-                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("CHECK", fontWeight = FontWeight.Bold)
-                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val selectedUpper = selectedDealers
+                                            .map { it.uppercase(Locale.getDefault()) }
+                                            .toHashSet()
+                                        appliedResults = schedules.filter { item ->
+                                            val matchesDate = if (dateFilterEnabled) {
+                                                val d = dateById[item.id]
+                                                d != null && !d.isBefore(startDate) && !d.isAfter(endDate)
+                                            } else {
+                                                true
+                                            }
+                                            val matchesDealer = if (dealerFilterEnabled) {
+                                                dealerUpperById[item.id] in selectedUpper
+                                            } else {
+                                                true
+                                            }
+                                            matchesDate && matchesDealer
+                                        }
+                                        hasAppliedFilter = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("CHECK")
                                 }
                             }
                         }
                     }
 
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    val isFilterActive = (dateFilterEnabled || dealerFilterEnabled) && hasAppliedFilter
+                    if (!(dateFilterEnabled || dealerFilterEnabled) || hasAppliedFilter) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "FILTER RESULT TOTAL: ${filteredSchedules.size}",
-                                style = MaterialTheme.typography.labelLarge,
+                                text = if (isFilterActive) {
+                                    "Filter Result Total: ${displayedList.size} schedule(s)"
+                                } else {
+                                    "Total $contractLabel Schedules: ${displayedList.size}"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "SELECTED: ${selectedFilteredItems.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
                     }
 
-                    if (filteredSchedules.isNotEmpty()) {
+                    if (displayedList.isNotEmpty()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    checkedAllIds = filteredSchedules.map { it.id }.toSet()
+                                    for (item in displayedList) selectedAllScheduleIds[item.id] = true
                                 },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(32.dp)
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text("Select All", style = MaterialTheme.typography.labelSmall)
+                                Text("Select All")
                             }
                             OutlinedButton(
-                                onClick = { checkedAllIds = emptySet() },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(32.dp)
+                                onClick = {
+                                    for (item in displayedList) selectedAllScheduleIds[item.id] = false
+                                },
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text("Unselect All", style = MaterialTheme.typography.labelSmall)
+                                Text("Unselect All")
                             }
                         }
+                    }
+
+                    if ((dateFilterEnabled || dealerFilterEnabled) && !hasAppliedFilter) {
+                        Text(
+                            text = "Select filter criteria above and press CHECK.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (displayedList.isEmpty()) {
+                        Text(
+                            text = "No $contractLabel schedules found for this selection.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
-            if (filteredSchedules.isEmpty()) {
-                item(key = "empty_filtered_list") {
-                    Text(
-                        text = "No $contractLabel schedules match the selected filter.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                }
-            } else {
-                items(
-                    items = filteredSchedules,
-                    key = { it.id }
-                ) { item ->
-                    val isChecked = item.id in checkedAllIds
-                    OutlinedCard(
+            items(
+                items = displayedList,
+                key = { it.id },
+                contentType = { "schedule_card" }
+            ) { item ->
+                val isTicked = selectedAllScheduleIds[item.id] == true
+                ElevatedCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedAllScheduleIds[item.id] = !isTicked }
+                ) {
+                    Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                checkedAllIds = if (isChecked) {
-                                    checkedAllIds - item.id
-                                } else {
-                                    checkedAllIds + item.id
-                                }
-                            },
-                        shape = RoundedCornerShape(12.dp)
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = isChecked,
-                                onCheckedChange = { checked ->
-                                    checkedAllIds = if (checked) {
-                                        checkedAllIds + item.id
-                                    } else {
-                                        checkedAllIds - item.id
-                                    }
-                                }
+                        Checkbox(
+                            checked = isTicked,
+                            onCheckedChange = { selectedAllScheduleIds[item.id] = it }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${item.customerName} : ${item.pmsLabel} : ${formatDdMmYyyy(item.pmsDateIso)}",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${item.customerName} : ${item.pmsLabel} : ${item.pmsDateIso}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Dealer: ${dealerUpperById[item.id] ?: "UNASSIGNED DEALER"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "[${item.contractType}] Dealer: ${item.dealerName} • Alert Date: ${formatDdMmYyyy(item.reminderDateIso)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -911,11 +824,12 @@ private fun ContractTabContent(
         }
 
         Surface(
+            tonalElevation = 8.dp,
+            shadowElevation = 8.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                .fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
@@ -926,91 +840,56 @@ private fun ContractTabContent(
             ) {
                 Text(
                     text = "Selected: ${combinedSelectedItems.size}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Button(
                     onClick = {
-                        if (combinedSelectedItems.isEmpty()) {
-                            Toast.makeText(
-                                context,
-                                "Select at least one schedule to share",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        val text = formatWhatsAppShareList(combinedSelectedItems)
+                        if (text.isBlank()) {
+                            Toast.makeText(context, "Select at least one schedule to share", Toast.LENGTH_SHORT).show()
                         } else {
-                            shareToAnyApp(
-                                context,
-                                formatShareList(combinedSelectedItems),
-                                "Share $contractLabel PMS Schedules"
-                            )
+                            shareToAnyApp(context, text)
                         }
-                    },
-                    shape = RoundedCornerShape(50)
+                    }
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Share (${combinedSelectedItems.size})",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Share")
                 }
             }
         }
     }
 }
 
-@Composable
-private fun SymmetricDateCapsule(
-    label: String,
-    dateText: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(50),
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = dateText,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-private fun formatShareList(items: List<PmsEntity>): String {
+private fun formatWhatsAppShareList(items: List<PmsEntity>): String {
+    if (items.isEmpty()) return ""
     return items.mapIndexed { index, item ->
-        "${index + 1}. Customer Name: ${item.customerName}; PMS Details : ${item.pmsLabel} ; Due Date : ${item.pmsDateIso}"
+        "${index + 1}. Customer Name: ${item.customerName}; PMS Details : ${item.pmsLabel} ; Due Date : ${formatDdMmYyyy(item.pmsDateIso)}"
     }.joinToString("\n")
 }
 
-private fun shareToAnyApp(context: Context, message: String, chooserTitle: String) {
+private fun showDatePicker(context: Context, initialDate: LocalDate, onDateSelected: (LocalDate) -> Unit) {
+    val cal = Calendar.getInstance().apply {
+        set(initialDate.year, initialDate.monthValue - 1, initialDate.dayOfMonth)
+    }
+    DatePickerDialog(
+        context,
+        { _, year, month, dayOfMonth ->
+            onDateSelected(LocalDate.of(year, month + 1, dayOfMonth))
+        },
+        cal.get(Calendar.YEAR),
+        cal.get(Calendar.MONTH),
+        cal.get(Calendar.DAY_OF_MONTH)
+    ).show()
+}
+
+private fun shareToAnyApp(context: Context, text: String) {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, message)
+        putExtra(Intent.EXTRA_TEXT, text)
     }
-    val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+    val chooser = Intent.createChooser(sendIntent, "Share PMS Reminder")
     try {
         context.startActivity(chooser)
     } catch (_: ActivityNotFoundException) {
@@ -1020,6 +899,18 @@ private fun shareToAnyApp(context: Context, message: String, chooserTitle: Strin
 
 private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("PMS Schedules", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("PMS Reminder", text))
     Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+}
+
+private val ddMmYyyyFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+private fun formatLocalDateDdMmYyyy(date: LocalDate): String {
+    return date.format(ddMmYyyyFormatter)
+}
+
+private fun formatDdMmYyyy(isoDate: String): String {
+    return runCatching {
+        LocalDate.parse(isoDate.trim()).format(ddMmYyyyFormatter)
+    }.getOrDefault(isoDate)
 }
