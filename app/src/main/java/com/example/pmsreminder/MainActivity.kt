@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private var incomingNotificationText by mutableStateOf<String?>(null)
+    private var isImportingExcel by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,14 +59,17 @@ class MainActivity : ComponentActivity() {
                 PmsScreen(
                     allSchedules = allSchedules,
                     notificationMessage = incomingNotificationText,
+                    isImporting = isImportingExcel,
                     onUploadExcelClick = {
-                        excelPickerLauncher.launch(
-                            arrayOf(
-                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                "application/vnd.ms-excel",
-                                "*/*"
+                        if (!isImportingExcel) {
+                            excelPickerLauncher.launch(
+                                arrayOf(
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "application/vnd.ms-excel",
+                                    "*/*"
+                                )
                             )
-                        )
+                        }
                     },
                     onTestNotificationClick = {
                         ReminderScheduler.runImmediateCheck(this)
@@ -82,6 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importExcelFile(uri: Uri) {
+        isImportingExcel = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val parsed = contentResolver.openInputStream(uri)?.use { stream ->
@@ -90,10 +95,10 @@ class MainActivity : ComponentActivity() {
 
                 if (parsed.isNotEmpty()) {
                     PmsStorage.saveAll(this@MainActivity, parsed)
-                    ReminderScheduler.runImmediateCheck(this@MainActivity)
                 }
 
                 withContext(Dispatchers.Main) {
+                    isImportingExcel = false
                     val msg = if (parsed.isNotEmpty()) {
                         "Imported ${parsed.size} PMS schedules"
                     } else {
@@ -103,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (t: Throwable) {
                 withContext(Dispatchers.Main) {
+                    isImportingExcel = false
                     Toast.makeText(
                         this@MainActivity,
                         "Failed to read Excel file: ${t.localizedMessage ?: "Unsupported file"}",
