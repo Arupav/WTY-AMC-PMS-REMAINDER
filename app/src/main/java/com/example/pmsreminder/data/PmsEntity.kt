@@ -5,6 +5,7 @@ import java.time.LocalDate
 data class PmsEntity(
     val id: Long = 0,
     val serialNo: String,
+    val contractType: String = "AMC", // "WTY" or "AMC"
     val dealerName: String,
     val customerName: String,
     val customerAddress: String,
