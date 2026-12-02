@@ -1,6 +1,7 @@
 package com.example.pmsreminder.ui
 
 import android.app.DatePickerDialog
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -30,12 +31,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.pmsreminder.data.PmsEntity
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -44,20 +45,44 @@ import java.time.temporal.ChronoUnit
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PmsScreen(
-    schedules: List<PmsEntity>,
+    allSchedules: List<PmsEntity>,
+    notificationMessage: String?,
     isImporting: Boolean = false,
-    onUploadExcel: () -> Unit,
-    onTestNotification: () -> Unit
+    onUploadExcelClick: () -> Unit,
+    onTestNotificationClick: () -> Unit
 ) {
     val context = LocalContext.current
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     val contractTabs = listOf("WTY", "AMC")
 
-    val wtySchedules = remember(schedules) {
-        schedules.filter { it.contractType.trim().uppercase() == "WTY" }
+    val wtySchedules = remember(allSchedules) {
+        allSchedules.filter { it.contractType.trim().uppercase() == "WTY" }
     }
-    val amcSchedules = remember(schedules) {
-        schedules.filter { it.contractType.trim().uppercase() != "WTY" }
+    val amcSchedules = remember(allSchedules) {
+        allSchedules.filter { it.contractType.trim().uppercase() != "WTY" }
+    }
+
+    if (isImporting) {
+        Dialog(onDismissRequest = {}) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    Text(
+                        text = "Loading Excel schedules...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
     }
 
     Scaffold(
@@ -90,27 +115,17 @@ fun PmsScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = onUploadExcel,
+                    onClick = onUploadExcelClick,
                     enabled = !isImporting,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    if (isImporting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Loading...")
-                    } else {
-                        Icon(Icons.Default.UploadFile, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Upload Excel (.xlsx)")
-                    }
+                    Icon(Icons.Default.UploadFile, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isImporting) "Loading..." else "Upload Excel (.xlsx)")
                 }
                 OutlinedButton(
-                    onClick = onTestNotification,
+                    onClick = onTestNotificationClick,
                     enabled = !isImporting,
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -147,6 +162,7 @@ fun PmsScreen(
                 ContractTabContent(
                     contractLabel = activeType,
                     tabSchedules = activeSchedules,
+                    notificationMessage = notificationMessage,
                     context = context
                 )
             }
@@ -158,6 +174,7 @@ fun PmsScreen(
 private fun ContractTabContent(
     contractLabel: String,
     tabSchedules: List<PmsEntity>,
+    notificationMessage: String?,
     context: Context
 ) {
     val today = remember { LocalDate.now() }
@@ -165,7 +182,7 @@ private fun ContractTabContent(
 
     val dateById = remember(tabSchedules) {
         tabSchedules.associate { item ->
-            item.id to runCatching { LocalDate.parse(item.scheduledDate.trim(), formatter) }.getOrNull()
+            item.id to runCatching { LocalDate.parse(item.pmsDateIso.trim(), formatter) }.getOrNull()
         }
     }
 
@@ -274,7 +291,6 @@ private fun ContractTabContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 84.dp)
         ) {
-            // 1. 7-DAY CUSTOMER PMS ALERT SECTION
             item(key = "section_7day_alert") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -334,7 +350,6 @@ private fun ContractTabContent(
                             }
                         }
 
-                        // Total count badge directly before 7-day result list
                         Surface(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(8.dp)
@@ -350,7 +365,8 @@ private fun ContractTabContent(
 
                         if (upcoming7Days.isEmpty()) {
                             Text(
-                                text = "No $contractLabel schedules due within the next 7 days.",
+                                text = if (!notificationMessage.isNullOrBlank()) notificationMessage
+                                else "No $contractLabel schedules due within the next 7 days.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -462,7 +478,7 @@ private fun ContractTabContent(
                                                         }
                                                     )
                                                     Text(
-                                                        text = "${item.customerName} : ${item.pmsNumber} : ${item.scheduledDate}",
+                                                        text = "${item.customerName} : ${item.pmsLabel} : ${item.pmsDateIso}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         modifier = Modifier.weight(1f)
                                                     )
@@ -477,7 +493,6 @@ private fun ContractTabContent(
                 }
             }
 
-            // 2. ALL SCHEDULES HEADER + FILTERS + TOTAL FILTER RESULT COUNT
             item(key = "section_all_header_filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -526,7 +541,6 @@ private fun ContractTabContent(
                         }
                     }
 
-                    // Filter Chips Row (All Upper Case)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -572,7 +586,6 @@ private fun ContractTabContent(
                         )
                     }
 
-                    // Symmetric Capsule Date Filter Card
                     if (isDateFilterExpanded) {
                         OutlinedCard(
                             modifier = Modifier.fillMaxWidth(),
@@ -632,7 +645,6 @@ private fun ContractTabContent(
                         }
                     }
 
-                    // Dealer Search + Compact Scrollable Dropdown Card
                     if (isDealerFilterExpanded) {
                         OutlinedCard(
                             modifier = Modifier.fillMaxWidth(),
@@ -788,7 +800,6 @@ private fun ContractTabContent(
                         }
                     }
 
-                    // Total Filter Result Count Banner right before the schedule result list
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -843,7 +854,6 @@ private fun ContractTabContent(
                 }
             }
 
-            // 3. VIRTUALIZED SCHEDULE RESULT LIST
             if (filteredSchedules.isEmpty()) {
                 item(key = "empty_filtered_list") {
                     Text(
@@ -889,7 +899,7 @@ private fun ContractTabContent(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${item.customerName} : ${item.pmsNumber} : ${item.scheduledDate}",
+                                    text = "${item.customerName} : ${item.pmsLabel} : ${item.pmsDateIso}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -905,7 +915,6 @@ private fun ContractTabContent(
             }
         }
 
-        // Always-Visible Pinned Bottom Share Bar
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -995,7 +1004,7 @@ private fun SymmetricDateCapsule(
 
 private fun formatShareList(items: List<PmsEntity>): String {
     return items.mapIndexed { index, item ->
-        "${index + 1}. Customer Name: ${item.customerName}; PMS Details : ${item.pmsNumber} ; Due Date : ${item.scheduledDate}"
+        "${index + 1}. Customer Name: ${item.customerName}; PMS Details : ${item.pmsLabel} ; Due Date : ${item.pmsDateIso}"
     }.joinToString("\n")
 }
 
@@ -1007,7 +1016,11 @@ private fun shareToAnyApp(context: Context, message: String, chooserTitle: Strin
     val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    context.startActivity(chooser)
+    try {
+        context.startActivity(chooser)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "No messaging or sharing app found on this device", Toast.LENGTH_SHORT).show()
+    }
 }
 
 private fun copyToClipboard(context: Context, text: String) {
