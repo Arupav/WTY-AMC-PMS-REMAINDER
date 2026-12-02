@@ -27,7 +27,7 @@ class PmsReminderWorker(
         val dueInSevenDays = PmsStorage.getByReminderDate(applicationContext, today.toString())
         if (dueInSevenDays.isEmpty()) return Result.success()
 
-        val sharePayload = dueInSevenDays.joinToString("\n") { it.formattedForWhatsApp() }
+        val sharePayload = dueInSevenDays.mapIndexed { index, item -> "${index + 1}. ${item.formattedForWhatsApp()}" }.joinToString("\n")
         showNotification(dueInSevenDays.size, sharePayload)
         return Result.success()
     }
