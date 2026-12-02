@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity() {
                         excelPickerLauncher.launch(
                             arrayOf(
                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                "application/vnd.ms-excel"
+                                "application/vnd.ms-excel",
+                                "*/*"
                             )
                         )
                     },
@@ -82,22 +83,32 @@ class MainActivity : ComponentActivity() {
 
     private fun importExcelFile(uri: Uri) {
         lifecycleScope.launch(Dispatchers.IO) {
-            val parsed = contentResolver.openInputStream(uri)?.use { stream ->
-                ExcelParser.parse(stream)
-            }.orEmpty()
+            try {
+                val parsed = contentResolver.openInputStream(uri)?.use { stream ->
+                    ExcelParser.parse(stream)
+                }.orEmpty()
 
-            if (parsed.isNotEmpty()) {
-                PmsStorage.saveAll(this@MainActivity, parsed)
-                ReminderScheduler.runImmediateCheck(this@MainActivity)
-            }
-
-            withContext(Dispatchers.Main) {
-                val msg = if (parsed.isNotEmpty()) {
-                    "Imported ${parsed.size} PMS schedules"
-                } else {
-                    "No valid PMS rows found in Excel"
+                if (parsed.isNotEmpty()) {
+                    PmsStorage.saveAll(this@MainActivity, parsed)
+                    ReminderScheduler.runImmediateCheck(this@MainActivity)
                 }
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+
+                withContext(Dispatchers.Main) {
+                    val msg = if (parsed.isNotEmpty()) {
+                        "Imported ${parsed.size} PMS schedules"
+                    } else {
+                        "No valid PMS rows found in Excel (.xlsx)"
+                    }
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                }
+            } catch (t: Throwable) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Failed to read Excel file: ${t.localizedMessage ?: "Unsupported file"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
