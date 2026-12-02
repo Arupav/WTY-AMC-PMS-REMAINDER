@@ -54,7 +54,7 @@ object ExcelParser {
             parseXlsxNative(ByteArrayInputStream(bytes))
         }.getOrNull()
 
-        if (!nativeResult.isNullOrEmpty()) {
+        if (nativeResult != null) {
             return nativeResult
         }
 
