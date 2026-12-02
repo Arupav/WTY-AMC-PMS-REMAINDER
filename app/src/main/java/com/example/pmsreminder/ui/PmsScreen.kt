@@ -563,9 +563,9 @@ fun PmsScreen(
 
 private fun formatWhatsAppShareList(items: List<PmsEntity>): String {
     if (items.isEmpty()) return ""
-    return items.joinToString("\n") { item ->
-        "Customer Name: ${item.customerName}; PMS Details : ${item.pmsLabel} ; Due Date : ${item.pmsDateIso}"
-    }
+    return items.mapIndexed { index, item ->
+        "${index + 1}. Customer Name: ${item.customerName}; PMS Details : ${item.pmsLabel} ; Due Date : ${item.pmsDateIso}"
+    }.joinToString("\n")
 }
 
 private fun showDatePicker(context: Context, initialDate: LocalDate, onDateSelected: (LocalDate) -> Unit) {
