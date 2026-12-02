@@ -15,9 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -161,20 +163,28 @@ private fun ContractTabContent(
     today: LocalDate,
     context: Context
 ) {
-    fun parseDateSafe(iso: String): LocalDate? =
-        runCatching { LocalDate.parse(iso) }.getOrNull()
+    // Cache parsed LocalDate once per schedule list for fast filtering
+    val dateById = remember(schedules) {
+        val map = HashMap<Long, LocalDate>(schedules.size)
+        for (item in schedules) {
+            val d = runCatching { LocalDate.parse(item.pmsDateIso) }.getOrNull()
+            if (d != null) map[item.id] = d
+        }
+        map
+    }
 
     // 1. Next 7 days schedules within this contract tab
-    val upcoming7Days = remember(schedules, today) {
+    val upcoming7Days = remember(schedules, dateById, today) {
+        val maxDate = today.plusDays(7)
         schedules.filter { item ->
-            val pmsDate = parseDateSafe(item.pmsDateIso)
-            pmsDate != null && !pmsDate.isBefore(today) && !pmsDate.isAfter(today.plusDays(7))
+            val pmsDate = dateById[item.id]
+            pmsDate != null && !pmsDate.isBefore(today) && !pmsDate.isAfter(maxDate)
         }
     }
 
     val selected7DayIds = remember { mutableStateMapOf<Long, Boolean>() }
     LaunchedEffect(upcoming7Days) {
-        upcoming7Days.forEach { item ->
+        for (item in upcoming7Days) {
             if (item.id !in selected7DayIds) {
                 selected7DayIds[item.id] = true
             }
@@ -200,6 +210,12 @@ private fun ContractTabContent(
             .distinct()
             .sorted()
     }
+    var dealerSearchQuery by remember(allDealers) { mutableStateOf("") }
+    val filteredDealers = remember(allDealers, dealerSearchQuery) {
+        val q = dealerSearchQuery.trim().uppercase(Locale.getDefault())
+        if (q.isEmpty()) allDealers
+        else allDealers.filter { it.uppercase(Locale.getDefault()).contains(q) }
+    }
     var selectedDealers by remember(allDealers) { mutableStateOf(emptySet<String>()) }
 
     var appliedResults by remember(schedules) { mutableStateOf(schedules) }
@@ -224,7 +240,6 @@ private fun ContractTabContent(
     val checked7DayItems = upcoming7Days.filter { selected7DayIds[it.id] == true }
     val checkedAllItems = displayedList.filter { selectedAllScheduleIds[it.id] == true }
 
-    // Combine selected items across both lists for always-visible bottom share bar
     val combinedSelectedItems = remember(checkedAllItems, checked7DayItems) {
         if (checkedAllItems.isNotEmpty()) checkedAllItems else checked7DayItems
     }
@@ -581,36 +596,80 @@ private fun ContractTabContent(
                             if (allDealers.isEmpty()) {
                                 Text("No dealers uploaded yet.", style = MaterialTheme.typography.bodySmall)
                             } else {
-                                allDealers.forEach { dealer ->
-                                    val isChecked = dealer in selectedDealers
-                                    val toggleDealer = {
-                                        selectedDealers = if (isChecked) {
-                                            selectedDealers - dealer
-                                        } else {
-                                            selectedDealers + dealer
+                                // Search box right above the compact scrollable dealer dropdown list
+                                OutlinedTextField(
+                                    value = dealerSearchQuery,
+                                    onValueChange = { dealerSearchQuery = it },
+                                    singleLine = true,
+                                    placeholder = { Text("SEARCH DEALER...") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Search, contentDescription = "Search Dealer")
+                                    },
+                                    trailingIcon = {
+                                        if (dealerSearchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { dealerSearchQuery = "" }) {
+                                                Icon(Icons.Default.Clear, contentDescription = "Clear Search")
+                                            }
                                         }
-                                    }
-                                    Row(
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                // Compact scrollable dropdown container (does not expand full screen)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp, max = 180.dp)
+                                ) {
+                                    Column(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { toggleDealer() }
-                                            .padding(vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(vertical = 4.dp)
                                     ) {
-                                        Checkbox(
-                                            checked = isChecked,
-                                            onCheckedChange = { checked ->
-                                                selectedDealers = if (checked) {
-                                                    selectedDealers + dealer
-                                                } else {
-                                                    selectedDealers - dealer
+                                        if (filteredDealers.isEmpty()) {
+                                            Text(
+                                                text = "NO MATCHING DEALER",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(12.dp)
+                                            )
+                                        } else {
+                                            filteredDealers.forEach { dealer ->
+                                                val isChecked = dealer in selectedDealers
+                                                val toggleDealer = {
+                                                    selectedDealers = if (isChecked) {
+                                                        selectedDealers - dealer
+                                                    } else {
+                                                        selectedDealers + dealer
+                                                    }
+                                                }
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { toggleDealer() }
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Checkbox(
+                                                        checked = isChecked,
+                                                        onCheckedChange = { checked ->
+                                                            selectedDealers = if (checked) {
+                                                                selectedDealers + dealer
+                                                            } else {
+                                                                selectedDealers - dealer
+                                                            }
+                                                        }
+                                                    )
+                                                    Text(
+                                                        text = dealer.uppercase(Locale.getDefault()),
+                                                        style = MaterialTheme.typography.bodyMedium
+                                                    )
                                                 }
                                             }
-                                        )
-                                        Text(
-                                            text = dealer.uppercase(Locale.getDefault()),
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
+                                        }
                                     }
                                 }
                             }
@@ -620,7 +679,7 @@ private fun ContractTabContent(
                             onClick = {
                                 appliedResults = schedules.filter { item ->
                                     val matchesDate = if (dateFilterEnabled) {
-                                        val d = parseDateSafe(item.pmsDateIso)
+                                        val d = dateById[item.id]
                                         d != null && !d.isBefore(startDate) && !d.isAfter(endDate)
                                     } else {
                                         true
