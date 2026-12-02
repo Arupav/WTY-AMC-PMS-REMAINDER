@@ -17,16 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Store
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -120,7 +118,7 @@ fun PmsScreen(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Icon(Icons.Default.UploadFile, contentDescription = null)
+                    Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (isImporting) "Loading..." else "Upload Excel (.xlsx)")
                 }
@@ -129,7 +127,7 @@ fun PmsScreen(
                     enabled = !isImporting,
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Icon(Icons.Default.NotificationsActive, contentDescription = null)
+                    Icon(Icons.Default.Notifications, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Check Now")
                 }
@@ -393,7 +391,7 @@ private fun ContractTabContent(
                                     Text("Unselect All", style = MaterialTheme.typography.labelSmall)
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
-                                IconButton(
+                                OutlinedButton(
                                     onClick = {
                                         if (selected7DayItems.isEmpty()) {
                                             Toast.makeText(
@@ -405,13 +403,10 @@ private fun ContractTabContent(
                                             copyToClipboard(context, formatShareList(selected7DayItems))
                                         }
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(32.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        contentDescription = "Copy Selected",
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Text("Copy", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
 
@@ -437,7 +432,7 @@ private fun ContractTabContent(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
-                                                imageVector = if (isExpanded) Icons.Default.Remove else Icons.Default.Add,
+                                                imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.Add,
                                                 contentDescription = if (isExpanded) "Collapse" else "Expand",
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
@@ -557,7 +552,7 @@ private fun ContractTabContent(
                             },
                             leadingIcon = {
                                 Icon(
-                                    Icons.Default.CalendarMonth,
+                                    Icons.Default.DateRange,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -577,7 +572,7 @@ private fun ContractTabContent(
                             },
                             leadingIcon = {
                                 Icon(
-                                    Icons.Default.Store,
+                                    Icons.Default.List,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
